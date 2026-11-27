@@ -30,7 +30,7 @@ class MainWindow(QMainWindow):
 
         self.manager = MediaManager()
 
-        self.setWindowTitle("BBC Vault Builder v1.1")
+        self.setWindowTitle("BBC Vault Builder v1.1.1")
 
         self.resize(1250, 800)
 
@@ -231,7 +231,7 @@ class MainWindow(QMainWindow):
         sidebar_layout.addStretch()
 
         version = QLabel(
-            "BBC Vault Builder v1.1"
+            "BBC Vault Builder v1.1.1"
         )
 
         version.setStyleSheet(
