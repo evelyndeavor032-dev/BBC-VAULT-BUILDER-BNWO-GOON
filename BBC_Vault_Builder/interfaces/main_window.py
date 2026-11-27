@@ -1,6 +1,7 @@
-from pathlib import Path
+import sys
 
 from PyQt6.QtWidgets import (
+    QApplication,
     QMainWindow,
     QWidget,
     QVBoxLayout,
@@ -10,16 +11,15 @@ from PyQt6.QtWidgets import (
     QStackedWidget,
     QFileDialog,
     QListWidget,
-    QListWidgetItem,
     QMessageBox,
     QFrame,
-    QGridLayout,
-    QScrollArea
+    QGridLayout
 )
 
 from PyQt6.QtCore import Qt
 
 from core.media_manager import MediaManager
+from interfaces.audio_studio import AudioStudio
 
 
 class MainWindow(QMainWindow):
@@ -30,7 +30,7 @@ class MainWindow(QMainWindow):
 
         self.manager = MediaManager()
 
-        self.setWindowTitle("BBC Vault Builder v1.0")
+        self.setWindowTitle("BBC Vault Builder v1.1")
 
         self.resize(1250, 800)
 
@@ -41,6 +41,10 @@ class MainWindow(QMainWindow):
         self.setup_ui()
 
         self.refresh_dashboard()
+
+    # ==========================================
+    # THEME
+    # ==========================================
 
     def get_theme(self):
 
@@ -129,11 +133,29 @@ class MainWindow(QMainWindow):
             background-color: #713bd1;
         }
 
-        QScrollArea {
-            border: none;
+        QSlider::groove:horizontal {
+            height: 5px;
+            background: #35313f;
+            border-radius: 2px;
+        }
+
+        QSlider::handle:horizontal {
+            background: #a78bfa;
+            width: 13px;
+            margin: -5px 0;
+            border-radius: 6px;
+        }
+
+        QSlider::sub-page:horizontal {
+            background: #713bd1;
+            border-radius: 2px;
         }
 
         """
+
+    # ==========================================
+    # MAIN INTERFACE
+    # ==========================================
 
     def setup_ui(self):
 
@@ -157,7 +179,9 @@ class MainWindow(QMainWindow):
 
         sidebar_layout = QVBoxLayout(self.sidebar)
 
-        sidebar_layout.setContentsMargins(15, 25, 15, 20)
+        sidebar_layout.setContentsMargins(
+            15, 25, 15, 20
+        )
 
         logo = QLabel("BBC VAULT")
 
@@ -165,7 +189,9 @@ class MainWindow(QMainWindow):
 
         sidebar_layout.addWidget(logo)
 
-        subtitle = QLabel("PERSONAL MEDIA LIBRARY")
+        subtitle = QLabel(
+            "PERSONAL MEDIA LIBRARY"
+        )
 
         subtitle.setStyleSheet(
             "color: #858593; font-size: 8pt;"
@@ -189,10 +215,13 @@ class MainWindow(QMainWindow):
 
         for name, icon in navigation:
 
-            button = QPushButton(f"{icon}   {name}")
+            button = QPushButton(
+                f"{icon}   {name}"
+            )
 
             button.clicked.connect(
-                lambda checked=False, n=name: self.navigate(n)
+                lambda checked=False, n=name:
+                self.navigate(n)
             )
 
             sidebar_layout.addWidget(button)
@@ -201,7 +230,9 @@ class MainWindow(QMainWindow):
 
         sidebar_layout.addStretch()
 
-        version = QLabel("BBC Vault Builder v1.0")
+        version = QLabel(
+            "BBC Vault Builder v1.1"
+        )
 
         version.setStyleSheet(
             "color: #777783; font-size: 8pt;"
@@ -223,28 +254,43 @@ class MainWindow(QMainWindow):
 
         self.navigate("Dashboard")
 
+    # ==========================================
+    # PAGE CREATION
+    # ==========================================
+
     def create_pages(self):
 
         self.dashboard_page = self.create_dashboard()
 
-        self.audio_page = self.create_media_page(
-            "Audio Studio",
-            "Audio"
+        # REAL AUDIO STUDIO
+
+        self.audio_page = AudioStudio(
+            self.manager
         )
+
+        # VIDEO THEATER
 
         self.video_page = self.create_media_page(
             "Video Theater",
             "Videos"
         )
 
+        # GALLERY
+
         self.gallery_page = self.create_gallery_page()
+
+        # COLLECTIONS
 
         self.collections_page = self.create_placeholder(
             "Collections",
             "Organize your library into custom collections."
         )
 
+        # IMPORTS
+
         self.imports_page = self.create_import_page()
+
+        # SETTINGS
 
         self.settings_page = self.create_placeholder(
             "Settings",
@@ -267,13 +313,19 @@ class MainWindow(QMainWindow):
 
             self.page_names[name] = page
 
+    # ==========================================
+    # GENERAL PAGE HELPERS
+    # ==========================================
+
     def create_container(self):
 
         page = QWidget()
 
         layout = QVBoxLayout(page)
 
-        layout.setContentsMargins(30, 30, 30, 30)
+        layout.setContentsMargins(
+            30, 30, 30, 30
+        )
 
         layout.setSpacing(20)
 
@@ -287,6 +339,10 @@ class MainWindow(QMainWindow):
 
         return label
 
+    # ==========================================
+    # DASHBOARD
+    # ==========================================
+
     def create_dashboard(self):
 
         page, layout = self.create_container()
@@ -299,7 +355,9 @@ class MainWindow(QMainWindow):
             "Welcome to your personal media vault."
         )
 
-        description.setStyleSheet("color: #92929f;")
+        description.setStyleSheet(
+            "color: #92929f;"
+        )
 
         layout.addWidget(description)
 
@@ -327,7 +385,9 @@ class MainWindow(QMainWindow):
 
             name = QLabel(title)
 
-            name.setStyleSheet("color: #a0a0ae;")
+            name.setStyleSheet(
+                "color: #a0a0ae;"
+            )
 
             number = QLabel("0")
 
@@ -360,7 +420,9 @@ class MainWindow(QMainWindow):
 
         info.setWordWrap(True)
 
-        info.setStyleSheet("color: #92929f;")
+        info.setStyleSheet(
+            "color: #92929f;"
+        )
 
         layout.addWidget(info)
 
@@ -368,7 +430,9 @@ class MainWindow(QMainWindow):
             "＋   Import Media Folder"
         )
 
-        import_button.setObjectName("ImportButton")
+        import_button.setObjectName(
+            "ImportButton"
+        )
 
         import_button.clicked.connect(
             self.import_folder
@@ -382,6 +446,10 @@ class MainWindow(QMainWindow):
 
         return page
 
+    # ==========================================
+    # VIDEO PAGE
+    # ==========================================
+
     def create_media_page(self, title, media_type):
 
         page, layout = self.create_container()
@@ -394,7 +462,9 @@ class MainWindow(QMainWindow):
             f"Your local {media_type.lower()} collection."
         )
 
-        description.setStyleSheet("color: #92929f;")
+        description.setStyleSheet(
+            "color: #92929f;"
+        )
 
         layout.addWidget(description)
 
@@ -402,13 +472,13 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(media_list)
 
-        if media_type == "Audio":
-            self.audio_list = media_list
-
-        else:
-            self.video_list = media_list
+        self.video_list = media_list
 
         return page
+
+    # ==========================================
+    # GALLERY
+    # ==========================================
 
     def create_gallery_page(self):
 
@@ -422,7 +492,9 @@ class MainWindow(QMainWindow):
             "Browse your images and animated GIFs."
         )
 
-        description.setStyleSheet("color: #92929f;")
+        description.setStyleSheet(
+            "color: #92929f;"
+        )
 
         layout.addWidget(description)
 
@@ -434,6 +506,10 @@ class MainWindow(QMainWindow):
 
         return page
 
+    # ==========================================
+    # PLACEHOLDER PAGES
+    # ==========================================
+
     def create_placeholder(self, title, description):
 
         page, layout = self.create_container()
@@ -444,7 +520,9 @@ class MainWindow(QMainWindow):
 
         label = QLabel(description)
 
-        label.setStyleSheet("color: #92929f;")
+        label.setStyleSheet(
+            "color: #92929f;"
+        )
 
         label.setWordWrap(True)
 
@@ -453,6 +531,10 @@ class MainWindow(QMainWindow):
         layout.addStretch()
 
         return page
+
+    # ==========================================
+    # IMPORT PAGE
+    # ==========================================
 
     def create_import_page(self):
 
@@ -466,7 +548,9 @@ class MainWindow(QMainWindow):
             "Import media stored on your computer."
         )
 
-        description.setStyleSheet("color: #92929f;")
+        description.setStyleSheet(
+            "color: #92929f;"
+        )
 
         layout.addWidget(description)
 
@@ -474,7 +558,9 @@ class MainWindow(QMainWindow):
             "＋   Select Folder"
         )
 
-        button.setObjectName("ImportButton")
+        button.setObjectName(
+            "ImportButton"
+        )
 
         button.clicked.connect(
             self.import_folder
@@ -496,6 +582,10 @@ class MainWindow(QMainWindow):
 
         return page
 
+    # ==========================================
+    # NAVIGATION
+    # ==========================================
+
     def navigate(self, name):
 
         page = self.page_names.get(name)
@@ -509,7 +599,9 @@ class MainWindow(QMainWindow):
 
             if button_name == name:
 
-                button.setObjectName("ActiveButton")
+                button.setObjectName(
+                    "ActiveButton"
+                )
 
             else:
 
@@ -521,6 +613,10 @@ class MainWindow(QMainWindow):
 
         self.refresh_library_views()
 
+    # ==========================================
+    # DASHBOARD STATISTICS
+    # ==========================================
+
     def refresh_dashboard(self):
 
         statistics = self.manager.get_statistics()
@@ -531,17 +627,25 @@ class MainWindow(QMainWindow):
                 str(statistics.get(key, 0))
             )
 
+    # ==========================================
+    # REFRESH LIBRARY
+    # ==========================================
+
     def refresh_library_views(self):
 
         self.refresh_dashboard()
 
-        self.audio_list.clear()
+        # Refresh Audio Studio
+
+        self.audio_page.refresh_library()
+
+        # Clear existing lists
 
         self.video_list.clear()
 
         self.gallery_list.clear()
 
-        audio = self.manager.get_media("Audio")
+        # Retrieve media
 
         videos = self.manager.get_media("Videos")
 
@@ -549,11 +653,7 @@ class MainWindow(QMainWindow):
 
         gifs = self.manager.get_media("GIFs")
 
-        for item in audio:
-
-            self.audio_list.addItem(
-                f"♫   {item['title']}"
-            )
+        # Populate video library
 
         for item in videos:
 
@@ -561,17 +661,25 @@ class MainWindow(QMainWindow):
                 f"▶   {item['title']}"
             )
 
+        # Populate image gallery
+
         for item in images:
 
             self.gallery_list.addItem(
                 f"▧   {item['title']}"
             )
 
+        # Populate GIF gallery
+
         for item in gifs:
 
             self.gallery_list.addItem(
                 f"GIF   {item['title']}"
             )
+
+    # ==========================================
+    # IMPORT MEDIA
+    # ==========================================
 
     def import_folder(self):
 
@@ -583,11 +691,6 @@ class MainWindow(QMainWindow):
         if not folder:
             return
 
-        QApplication = __import__(
-            "PyQt6.QtWidgets",
-            fromlist=["QApplication"]
-        ).QApplication
-
         QApplication.setOverrideCursor(
             Qt.CursorShape.WaitCursor
         )
@@ -596,12 +699,22 @@ class MainWindow(QMainWindow):
 
             result = self.manager.import_folder(folder)
 
+        except Exception as error:
+
+            QMessageBox.critical(
+                self,
+                "Import Error",
+                f"An error occurred while importing:\n\n{error}"
+            )
+
+            return
+
         finally:
 
             QApplication.restoreOverrideCursor()
 
         message = (
-            f"Import completed!\n\n"
+            "Import completed!\n\n"
             f"Imported: {result['imported']}\n"
             f"Already in library: {result['skipped']}\n"
             f"Errors: {result['errors']}"
@@ -613,14 +726,22 @@ class MainWindow(QMainWindow):
             message
         )
 
-        if hasattr(self, "import_status"):
-
-            self.import_status.setText(message)
+        self.import_status.setText(message)
 
         self.refresh_library_views()
 
+    # ==========================================
+    # APPLICATION SHUTDOWN
+    # ==========================================
+
     def closeEvent(self, event):
 
-        self.manager.database.close()
+        try:
+
+            self.audio_page.stop()
+
+        finally:
+
+            self.manager.database.close()
 
         event.accept()
