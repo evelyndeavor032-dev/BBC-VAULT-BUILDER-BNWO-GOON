@@ -30,7 +30,7 @@ class MainWindow(QMainWindow):
 
         self.manager = MediaManager()
 
-        self.setWindowTitle("BBC Vault Builder v1.1.1")
+        self.setWindowTitle("BBC Vault Builder v1.1.3")
 
         self.resize(1250, 800)
 
@@ -50,105 +50,328 @@ class MainWindow(QMainWindow):
 
         return """
 
+        /* =====================================
+           GLOBAL
+        ===================================== */
+
         QMainWindow {
             background-color: #101014;
         }
 
         QWidget {
-            color: #eeeeee;
+            color: #F2F0FA;
             font-family: Segoe UI;
             font-size: 10pt;
         }
 
+        QLabel {
+            color: #F2F0FA;
+        }
+
+        /* =====================================
+           SIDEBAR
+        ===================================== */
+
         QFrame#Sidebar {
-            background-color: #17171d;
-            border-right: 1px solid #292933;
+            background-color: #17171D;
+            border-right: 1px solid #30303C;
         }
 
         QLabel#Logo {
             font-size: 22pt;
             font-weight: bold;
-            color: #a78bfa;
+            color: #B69AFF;
         }
 
         QLabel#PageTitle {
             font-size: 23pt;
             font-weight: bold;
-            color: #ffffff;
+            color: #FFFFFF;
         }
 
+        /* =====================================
+           BUTTONS
+        ===================================== */
+
         QPushButton {
-            background-color: #24242e;
-            border: none;
+            background-color: #292936;
+            color: #F5F3FF;
+            border: 1px solid #393947;
             border-radius: 7px;
             padding: 11px;
             text-align: left;
         }
 
         QPushButton:hover {
-            background-color: #383044;
+            background-color: #40354F;
+            color: #FFFFFF;
+            border: 1px solid #8061B5;
+        }
+
+        QPushButton:pressed {
+            background-color: #57349A;
+            color: #FFFFFF;
         }
 
         QPushButton#ActiveButton {
-            background-color: #713bd1;
-            color: white;
+            background-color: #713BD1;
+            color: #FFFFFF;
+            border: 1px solid #9565ED;
+            font-weight: bold;
         }
 
         QPushButton#ImportButton {
-            background-color: #713bd1;
-            color: white;
+            background-color: #713BD1;
+            color: #FFFFFF;
             font-weight: bold;
             padding: 13px;
+            border: 1px solid #9565ED;
         }
 
         QPushButton#ImportButton:hover {
-            background-color: #8754e8;
+            background-color: #8754E8;
+            color: #FFFFFF;
         }
 
+        /* =====================================
+           CARDS
+        ===================================== */
+
         QFrame#Card {
-            background-color: #1c1c25;
-            border: 1px solid #30303b;
+            background-color: #1C1C25;
+            border: 1px solid #383844;
             border-radius: 12px;
         }
 
         QLabel#CardNumber {
             font-size: 25pt;
             font-weight: bold;
-            color: #b69aff;
+            color: #B69AFF;
         }
+
+        /* =====================================
+           LISTS
+        ===================================== */
 
         QListWidget {
             background-color: #191920;
-            border: 1px solid #30303b;
+            color: #F5F3FF;
+            border: 1px solid #414151;
             border-radius: 8px;
             padding: 8px;
+            outline: none;
+            selection-background-color: #713BD1;
+            selection-color: #FFFFFF;
         }
 
         QListWidget::item {
+            color: #F5F3FF;
             padding: 12px;
-            border-bottom: 1px solid #292933;
+            border-bottom: 1px solid #30303B;
+        }
+
+        QListWidget::item:hover {
+            background-color: #30283C;
+            color: #FFFFFF;
         }
 
         QListWidget::item:selected {
-            background-color: #713bd1;
+            background-color: #713BD1;
+            color: #FFFFFF;
+            border: 1px solid #A987F5;
         }
+
+        QListWidget::item:selected:active {
+            background-color: #713BD1;
+            color: #FFFFFF;
+        }
+
+        QListWidget::item:selected:!active {
+            background-color: #59408A;
+            color: #FFFFFF;
+        }
+
+        /* =====================================
+           TEXT INPUTS
+        ===================================== */
+
+        QLineEdit {
+            background-color: #22222D;
+            color: #FFFFFF;
+            border: 1px solid #49495B;
+            border-radius: 7px;
+            padding: 9px;
+            selection-background-color: #713BD1;
+            selection-color: #FFFFFF;
+        }
+
+        QLineEdit:focus {
+            border: 1px solid #B69AFF;
+            background-color: #292936;
+            color: #FFFFFF;
+        }
+
+        QLineEdit:disabled {
+            background-color: #191920;
+            color: #92929F;
+        }
+
+        QLineEdit::placeholder {
+            color: #B8B4C8;
+        }
+
+        QTextEdit,
+        QPlainTextEdit {
+            background-color: #22222D;
+            color: #FFFFFF;
+            border: 1px solid #49495B;
+            border-radius: 7px;
+            padding: 8px;
+            selection-background-color: #713BD1;
+            selection-color: #FFFFFF;
+        }
+
+        /* =====================================
+           COMBO BOXES
+        ===================================== */
+
+        QComboBox {
+            background-color: #252531;
+            color: #FFFFFF;
+            border: 1px solid #49495B;
+            border-radius: 7px;
+            padding: 8px;
+            min-height: 20px;
+        }
+
+        QComboBox:hover {
+            border: 1px solid #9270D0;
+        }
+
+        QComboBox:focus {
+            border: 1px solid #B69AFF;
+            color: #FFFFFF;
+        }
+
+        QComboBox:disabled {
+            background-color: #191920;
+            color: #92929F;
+        }
+
+        QComboBox QAbstractItemView {
+            background-color: #252531;
+            color: #FFFFFF;
+            border: 1px solid #625080;
+            selection-background-color: #713BD1;
+            selection-color: #FFFFFF;
+            outline: none;
+        }
+
+        QComboBox QAbstractItemView::item {
+            background-color: #252531;
+            color: #FFFFFF;
+            padding: 8px;
+            min-height: 24px;
+        }
+
+        QComboBox QAbstractItemView::item:selected {
+            background-color: #713BD1;
+            color: #FFFFFF;
+        }
+
+        /* =====================================
+           DIALOGS
+        ===================================== */
+
+        QDialog {
+            background-color: #191920;
+            color: #FFFFFF;
+        }
+
+        QInputDialog {
+            background-color: #191920;
+            color: #FFFFFF;
+        }
+
+        QMessageBox {
+            background-color: #191920;
+            color: #FFFFFF;
+        }
+
+        QMessageBox QLabel {
+            color: #FFFFFF;
+        }
+
+        QInputDialog QLabel {
+            color: #FFFFFF;
+        }
+
+        /* =====================================
+           SLIDERS
+        ===================================== */
 
         QSlider::groove:horizontal {
             height: 5px;
-            background: #35313f;
+            background: #35313F;
             border-radius: 2px;
         }
 
         QSlider::handle:horizontal {
-            background: #a78bfa;
+            background: #B69AFF;
             width: 13px;
             margin: -5px 0;
             border-radius: 6px;
         }
 
         QSlider::sub-page:horizontal {
-            background: #713bd1;
+            background: #713BD1;
             border-radius: 2px;
+        }
+
+        /* =====================================
+           SCROLLBARS
+        ===================================== */
+
+        QScrollBar:vertical {
+            background: #191920;
+            width: 11px;
+            margin: 0;
+        }
+
+        QScrollBar::handle:vertical {
+            background: #514565;
+            border-radius: 5px;
+            min-height: 25px;
+        }
+
+        QScrollBar::handle:vertical:hover {
+            background: #8061B5;
+        }
+
+        QScrollBar::add-line:vertical,
+        QScrollBar::sub-line:vertical {
+            height: 0;
+        }
+
+        QScrollBar:horizontal {
+            background: #191920;
+            height: 11px;
+            margin: 0;
+        }
+
+        QScrollBar::handle:horizontal {
+            background: #514565;
+            border-radius: 5px;
+            min-width: 25px;
+        }
+
+        QScrollBar::handle:horizontal:hover {
+            background: #8061B5;
+        }
+
+        QScrollBar::add-line:horizontal,
+        QScrollBar::sub-line:horizontal {
+            width: 0;
         }
 
         """
@@ -194,7 +417,7 @@ class MainWindow(QMainWindow):
         )
 
         subtitle.setStyleSheet(
-            "color: #858593; font-size: 8pt;"
+            "color: #B8B4C8; font-size: 8pt;"
         )
 
         sidebar_layout.addWidget(subtitle)
@@ -231,11 +454,11 @@ class MainWindow(QMainWindow):
         sidebar_layout.addStretch()
 
         version = QLabel(
-            "BBC Vault Builder v1.1.1"
+            "BBC Vault Builder v1.1.3"
         )
 
         version.setStyleSheet(
-            "color: #777783; font-size: 8pt;"
+            "color: #B8B4C8; font-size: 8pt;"
         )
 
         sidebar_layout.addWidget(version)
@@ -262,7 +485,7 @@ class MainWindow(QMainWindow):
 
         self.dashboard_page = self.create_dashboard()
 
-        # REAL AUDIO STUDIO
+        # AUDIO STUDIO
 
         self.audio_page = AudioStudio(
             self.manager
@@ -356,7 +579,7 @@ class MainWindow(QMainWindow):
         )
 
         description.setStyleSheet(
-            "color: #92929f;"
+            "color: #B8B4C8;"
         )
 
         layout.addWidget(description)
@@ -386,7 +609,7 @@ class MainWindow(QMainWindow):
             name = QLabel(title)
 
             name.setStyleSheet(
-                "color: #a0a0ae;"
+                "color: #C5C1D1;"
             )
 
             number = QLabel("0")
@@ -421,7 +644,7 @@ class MainWindow(QMainWindow):
         info.setWordWrap(True)
 
         info.setStyleSheet(
-            "color: #92929f;"
+            "color: #B8B4C8;"
         )
 
         layout.addWidget(info)
@@ -463,7 +686,7 @@ class MainWindow(QMainWindow):
         )
 
         description.setStyleSheet(
-            "color: #92929f;"
+            "color: #B8B4C8;"
         )
 
         layout.addWidget(description)
@@ -493,7 +716,7 @@ class MainWindow(QMainWindow):
         )
 
         description.setStyleSheet(
-            "color: #92929f;"
+            "color: #B8B4C8;"
         )
 
         layout.addWidget(description)
@@ -521,7 +744,7 @@ class MainWindow(QMainWindow):
         label = QLabel(description)
 
         label.setStyleSheet(
-            "color: #92929f;"
+            "color: #B8B4C8;"
         )
 
         label.setWordWrap(True)
@@ -549,7 +772,7 @@ class MainWindow(QMainWindow):
         )
 
         description.setStyleSheet(
-            "color: #92929f;"
+            "color: #B8B4C8;"
         )
 
         layout.addWidget(description)

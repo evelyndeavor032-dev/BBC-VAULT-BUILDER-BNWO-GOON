@@ -13,7 +13,11 @@ DATABASE_PATH = DATABASE_DIR / "vault.db"
 class Database:
 
     def __init__(self):
-        self.connection = sqlite3.connect(DATABASE_PATH)
+
+        self.connection = sqlite3.connect(
+            DATABASE_PATH
+        )
+
         self.connection.row_factory = sqlite3.Row
 
         self.initialize()
@@ -92,15 +96,13 @@ class Database:
 
         self.connection.commit()
 
-    # --------------------------------
+    # =================================
     # MEDIA
-    # --------------------------------
+    # =================================
 
     def add_media(self, data):
 
-        cursor = self.connection.cursor()
-
-        cursor.execute("""
+        cursor = self.connection.execute("""
             INSERT OR IGNORE INTO media
             (
                 title,
@@ -125,17 +127,27 @@ class Database:
     def get_all_media(self):
 
         return self.connection.execute("""
-            SELECT * FROM media
+            SELECT *
+            FROM media
             ORDER BY date_added DESC
         """).fetchall()
 
     def get_media_by_type(self, media_type):
 
         return self.connection.execute("""
-            SELECT * FROM media
+            SELECT *
+            FROM media
             WHERE media_type = ?
             ORDER BY date_added DESC
         """, (media_type,)).fetchall()
+
+    def get_media_by_id(self, media_id):
+
+        return self.connection.execute("""
+            SELECT *
+            FROM media
+            WHERE id = ?
+        """, (media_id,)).fetchone()
 
     def get_statistics(self):
 
@@ -153,11 +165,16 @@ class Database:
         }
 
         for row in rows:
+
             results[row["media_type"]] = row["total"]
 
         results["Total"] = sum(results.values())
 
         return results
+
+    # =================================
+    # FAVORITES
+    # =================================
 
     def set_favorite(self, media_id, enabled):
 
@@ -169,6 +186,10 @@ class Database:
 
         self.connection.commit()
 
+    # =================================
+    # PLAY HISTORY
+    # =================================
+
     def update_last_played(self, media_id):
 
         self.connection.execute("""
@@ -179,14 +200,15 @@ class Database:
 
         self.connection.commit()
 
-    # --------------------------------
+    # =================================
     # PLAYLISTS
-    # --------------------------------
+    # =================================
 
     def create_playlist(self, name):
 
         cursor = self.connection.execute("""
-            INSERT INTO playlists (name, media_type)
+            INSERT INTO playlists
+            (name, media_type)
             VALUES (?, 'Audio')
         """, (name,))
 
@@ -219,13 +241,13 @@ class Database:
 
     def add_to_playlist(self, playlist_id, media_id):
 
-        cursor = self.connection.execute("""
+        row = self.connection.execute("""
             SELECT COALESCE(MAX(position), -1) + 1
             FROM playlist_items
             WHERE playlist_id = ?
-        """, (playlist_id,))
+        """, (playlist_id,)).fetchone()
 
-        position = cursor.fetchone()[0]
+        position = row[0]
 
         self.connection.execute("""
             INSERT OR IGNORE INTO playlist_items
@@ -256,17 +278,19 @@ class Database:
             ORDER BY playlist_items.position
         """, (playlist_id,)).fetchall()
 
-    # --------------------------------
-    # SETTINGS / PLAYBACK MEMORY
-    # --------------------------------
+    # =================================
+    # SETTINGS
+    # =================================
 
     def set_setting(self, key, value):
 
         self.connection.execute("""
-            INSERT INTO settings (setting_key, setting_value)
+            INSERT INTO settings
+            (setting_key, setting_value)
             VALUES (?, ?)
             ON CONFLICT(setting_key)
-            DO UPDATE SET setting_value = excluded.setting_value
+            DO UPDATE SET
+                setting_value = excluded.setting_value
         """, (key, str(value)))
 
         self.connection.commit()
@@ -279,11 +303,14 @@ class Database:
             WHERE setting_key = ?
         """, (key,)).fetchone()
 
-        return row["setting_value"] if row else default
+        if row is None:
+            return default
 
-    # --------------------------------
+        return row["setting_value"]
+
+    # =================================
     # CLEANUP
-    # --------------------------------
+    # =================================
 
     def close(self):
 

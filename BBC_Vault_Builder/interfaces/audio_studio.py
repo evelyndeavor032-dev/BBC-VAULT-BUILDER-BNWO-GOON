@@ -22,10 +22,18 @@ from PyQt6.QtWidgets import (
     QMessageBox
 )
 
-from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtCore import (
+    Qt,
+    QUrl,
+    QTimer
+)
+
 from PyQt6.QtGui import QPixmap
 
-from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PyQt6.QtMultimedia import (
+    QMediaPlayer,
+    QAudioOutput
+)
 
 
 class AudioStudio(QWidget):
@@ -44,6 +52,9 @@ class AudioStudio(QWidget):
         self.current_track = None
 
         self.user_seeking = False
+        self.restoring_position = False
+        self.restore_attempted = False
+
         self.shuffle_enabled = False
         self.repeat_mode = "Off"
 
@@ -53,8 +64,9 @@ class AudioStudio(QWidget):
         self.player = QMediaPlayer(self)
         self.audio_output = QAudioOutput(self)
 
-        self.player.setAudioOutput(self.audio_output)
-        self.audio_output.setVolume(0.75)
+        self.player.setAudioOutput(
+            self.audio_output
+        )
 
         self.artwork_dir = (
             Path(__file__).resolve().parent.parent
@@ -70,27 +82,45 @@ class AudioStudio(QWidget):
         self.setup_ui()
         self.connect_signals()
 
+        self.restore_settings()
+
         self.refresh_library()
         self.refresh_playlists()
 
+        self.restore_last_track()
+
+        self.save_timer = QTimer(self)
+
+        self.save_timer.setInterval(5000)
+
+        self.save_timer.timeout.connect(
+            self.save_playback_memory
+        )
+
+        self.save_timer.start()
+
     # =================================
-    # INTERFACE
+    # USER INTERFACE
     # =================================
 
     def setup_ui(self):
 
         root = QVBoxLayout(self)
 
-        root.setContentsMargins(30, 30, 30, 30)
+        root.setContentsMargins(
+            25, 25, 25, 25
+        )
+
         root.setSpacing(15)
 
         title = QLabel("Audio Studio")
+
         title.setObjectName("PageTitle")
 
         root.addWidget(title)
 
         subtitle = QLabel(
-            "Your personal audio collection."
+            "Your personal music collection."
         )
 
         subtitle.setStyleSheet(
@@ -103,26 +133,51 @@ class AudioStudio(QWidget):
             Qt.Orientation.Horizontal
         )
 
-        # LEFT PANEL
+        # =================================
+        # LIBRARY PANEL
+        # =================================
 
         library_frame = QFrame()
-        library_layout = QVBoxLayout(library_frame)
 
-        library_title = QLabel("YOUR MUSIC")
-
-        library_title.setStyleSheet(
-            "color: #a78bfa; font-weight: bold;"
+        library_layout = QVBoxLayout(
+            library_frame
         )
+
+        library_title = QLabel(
+            "YOUR MUSIC LIBRARY"
+        )
+
+        library_title.setStyleSheet("""
+            color: #a78bfa;
+            font-weight: bold;
+            font-size: 11pt;
+        """)
 
         library_layout.addWidget(library_title)
 
         self.search = QLineEdit()
 
         self.search.setPlaceholderText(
-            "Search your audio library..."
+            "Search titles, artists or albums..."
         )
 
         library_layout.addWidget(self.search)
+
+        self.artist_combo = QComboBox()
+
+        self.artist_combo.addItem("All Artists")
+
+        library_layout.addWidget(
+            self.artist_combo
+        )
+
+        self.album_combo = QComboBox()
+
+        self.album_combo.addItem("All Albums")
+
+        library_layout.addWidget(
+            self.album_combo
+        )
 
         filter_layout = QHBoxLayout()
 
@@ -143,14 +198,23 @@ class AudioStudio(QWidget):
             "Smallest First"
         ])
 
-        filter_layout.addWidget(self.filter_combo)
-        filter_layout.addWidget(self.sort_combo)
+        filter_layout.addWidget(
+            self.filter_combo
+        )
 
-        library_layout.addLayout(filter_layout)
+        filter_layout.addWidget(
+            self.sort_combo
+        )
+
+        library_layout.addLayout(
+            filter_layout
+        )
 
         self.playlist_combo = QComboBox()
 
-        library_layout.addWidget(self.playlist_combo)
+        library_layout.addWidget(
+            self.playlist_combo
+        )
 
         playlist_buttons = QHBoxLayout()
 
@@ -162,6 +226,20 @@ class AudioStudio(QWidget):
             "Delete"
         )
 
+        playlist_buttons.addWidget(
+            self.create_playlist_button
+        )
+
+        playlist_buttons.addWidget(
+            self.delete_playlist_button
+        )
+
+        library_layout.addLayout(
+            playlist_buttons
+        )
+
+        playlist_buttons = QHBoxLayout()
+
         self.add_playlist_button = QPushButton(
             "Add Track"
         )
@@ -171,54 +249,56 @@ class AudioStudio(QWidget):
         )
 
         playlist_buttons.addWidget(
-            self.create_playlist_button
-        )
-
-        playlist_buttons.addWidget(
-            self.delete_playlist_button
-        )
-
-        library_layout.addLayout(playlist_buttons)
-
-        playlist_buttons2 = QHBoxLayout()
-
-        playlist_buttons2.addWidget(
             self.add_playlist_button
         )
 
-        playlist_buttons2.addWidget(
+        playlist_buttons.addWidget(
             self.remove_playlist_button
         )
 
-        library_layout.addLayout(playlist_buttons2)
+        library_layout.addLayout(
+            playlist_buttons
+        )
 
-        self.track_count = QLabel("0 tracks")
+        self.track_count = QLabel(
+            "0 tracks"
+        )
 
         self.track_count.setStyleSheet(
             "color: #858593;"
         )
 
-        library_layout.addWidget(self.track_count)
+        library_layout.addWidget(
+            self.track_count
+        )
 
         self.track_list = QListWidget()
 
         self.track_list.setSpacing(3)
 
-        library_layout.addWidget(self.track_list)
+        library_layout.addWidget(
+            self.track_list
+        )
 
-        splitter.addWidget(library_frame)
+        splitter.addWidget(
+            library_frame
+        )
 
-        # RIGHT PANEL
+        # =================================
+        # PLAYER PANEL
+        # =================================
 
         player_frame = QFrame()
 
-        player_layout = QVBoxLayout(player_frame)
-
-        player_layout.setContentsMargins(
-            25, 25, 25, 25
+        player_layout = QVBoxLayout(
+            player_frame
         )
 
-        player_layout.setSpacing(15)
+        player_layout.setContentsMargins(
+            25, 20, 25, 20
+        )
+
+        player_layout.setSpacing(13)
 
         player_layout.addStretch()
 
@@ -228,7 +308,9 @@ class AudioStudio(QWidget):
             Qt.AlignmentFlag.AlignCenter
         )
 
-        self.artwork.setFixedSize(240, 240)
+        self.artwork.setFixedSize(
+            250, 250
+        )
 
         self.artwork.setStyleSheet("""
             background-color: #25212f;
@@ -254,32 +336,54 @@ class AudioStudio(QWidget):
         self.track_title.setWordWrap(True)
 
         self.track_title.setStyleSheet("""
-            font-size: 17pt;
+            font-size: 18pt;
             font-weight: bold;
             color: white;
         """)
 
-        player_layout.addWidget(self.track_title)
-
-        self.track_subtitle = QLabel(
-            "Select a track from your library"
+        player_layout.addWidget(
+            self.track_title
         )
 
-        self.track_subtitle.setAlignment(
+        self.track_artist = QLabel(
+            "Unknown Artist"
+        )
+
+        self.track_artist.setAlignment(
             Qt.AlignmentFlag.AlignCenter
         )
 
-        self.track_subtitle.setStyleSheet(
+        self.track_artist.setStyleSheet(
+            "color: #b69aff; font-size: 11pt;"
+        )
+
+        player_layout.addWidget(
+            self.track_artist
+        )
+
+        self.track_album = QLabel(
+            "Unknown Album"
+        )
+
+        self.track_album.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
+
+        self.track_album.setStyleSheet(
             "color: #92929f;"
         )
 
-        player_layout.addWidget(self.track_subtitle)
+        player_layout.addWidget(
+            self.track_album
+        )
 
         self.favorite_button = QPushButton(
             "☆ Add to Favorites"
         )
 
-        self.favorite_button.setMaximumWidth(220)
+        self.favorite_button.setMaximumWidth(
+            230
+        )
 
         player_layout.addWidget(
             self.favorite_button,
@@ -294,20 +398,31 @@ class AudioStudio(QWidget):
 
         self.progress.setRange(0, 0)
 
-        player_layout.addWidget(self.progress)
+        player_layout.addWidget(
+            self.progress
+        )
 
         time_layout = QHBoxLayout()
 
         self.current_time = QLabel("00:00")
+
         self.total_time = QLabel("00:00")
 
-        time_layout.addWidget(self.current_time)
+        time_layout.addWidget(
+            self.current_time
+        )
+
         time_layout.addStretch()
-        time_layout.addWidget(self.total_time)
 
-        player_layout.addLayout(time_layout)
+        time_layout.addWidget(
+            self.total_time
+        )
 
-        # PLAYBACK CONTROLS
+        player_layout.addLayout(
+            time_layout
+        )
+
+        # CONTROLS
 
         controls = QHBoxLayout()
 
@@ -316,10 +431,16 @@ class AudioStudio(QWidget):
         )
 
         self.previous_button = QPushButton("⏮")
-        self.previous_button.setFixedSize(45, 45)
+
+        self.previous_button.setFixedSize(
+            45, 45
+        )
 
         self.play_button = QPushButton("▶")
-        self.play_button.setFixedSize(60, 60)
+
+        self.play_button.setFixedSize(
+            60, 60
+        )
 
         self.play_button.setStyleSheet("""
             QPushButton {
@@ -335,17 +456,32 @@ class AudioStudio(QWidget):
         """)
 
         self.next_button = QPushButton("⏭")
-        self.next_button.setFixedSize(45, 45)
 
-        controls.addWidget(self.previous_button)
+        self.next_button.setFixedSize(
+            45, 45
+        )
+
+        controls.addWidget(
+            self.previous_button
+        )
+
         controls.addSpacing(15)
-        controls.addWidget(self.play_button)
+
+        controls.addWidget(
+            self.play_button
+        )
+
         controls.addSpacing(15)
-        controls.addWidget(self.next_button)
 
-        player_layout.addLayout(controls)
+        controls.addWidget(
+            self.next_button
+        )
 
-        # SHUFFLE / REPEAT
+        player_layout.addLayout(
+            controls
+        )
+
+        # SHUFFLE AND REPEAT
 
         modes = QHBoxLayout()
 
@@ -358,37 +494,62 @@ class AudioStudio(QWidget):
         )
 
         modes.addStretch()
-        modes.addWidget(self.shuffle_button)
-        modes.addWidget(self.repeat_button)
+
+        modes.addWidget(
+            self.shuffle_button
+        )
+
+        modes.addWidget(
+            self.repeat_button
+        )
+
         modes.addStretch()
 
-        player_layout.addLayout(modes)
+        player_layout.addLayout(
+            modes
+        )
 
         # VOLUME
 
         volume_layout = QHBoxLayout()
 
-        volume_icon = QLabel("🔊")
+        volume_layout.addStretch()
+
+        volume_layout.addWidget(
+            QLabel("🔊")
+        )
 
         self.volume_slider = QSlider(
             Qt.Orientation.Horizontal
         )
 
-        self.volume_slider.setRange(0, 100)
-        self.volume_slider.setValue(75)
-        self.volume_slider.setMaximumWidth(180)
+        self.volume_slider.setRange(
+            0, 100
+        )
+
+        self.volume_slider.setMaximumWidth(
+            180
+        )
+
+        volume_layout.addWidget(
+            self.volume_slider
+        )
 
         volume_layout.addStretch()
-        volume_layout.addWidget(volume_icon)
-        volume_layout.addWidget(self.volume_slider)
-        volume_layout.addStretch()
 
-        player_layout.addLayout(volume_layout)
+        player_layout.addLayout(
+            volume_layout
+        )
 
         player_layout.addStretch()
 
-        splitter.addWidget(player_frame)
-        splitter.setSizes([420, 580])
+        splitter.addWidget(
+            player_frame
+        )
+
+        splitter.setSizes([
+            430, 570
+        ])
 
         root.addWidget(splitter)
 
@@ -414,35 +575,15 @@ class AudioStudio(QWidget):
             self.play_selected
         )
 
-        self.volume_slider.valueChanged.connect(
-            self.change_volume
-        )
-
-        self.progress.sliderPressed.connect(
-            self.start_seeking
-        )
-
-        self.progress.sliderReleased.connect(
-            self.finish_seeking
-        )
-
-        self.player.positionChanged.connect(
-            self.update_position
-        )
-
-        self.player.durationChanged.connect(
-            self.update_duration
-        )
-
-        self.player.playbackStateChanged.connect(
-            self.update_play_button
-        )
-
-        self.player.mediaStatusChanged.connect(
-            self.handle_media_status
-        )
-
         self.search.textChanged.connect(
+            self.refresh_track_list
+        )
+
+        self.artist_combo.currentTextChanged.connect(
+            self.artist_changed
+        )
+
+        self.album_combo.currentTextChanged.connect(
             self.refresh_track_list
         )
 
@@ -486,36 +627,273 @@ class AudioStudio(QWidget):
             self.toggle_repeat
         )
 
+        self.volume_slider.valueChanged.connect(
+            self.change_volume
+        )
+
+        self.progress.sliderPressed.connect(
+            self.start_seeking
+        )
+
+        self.progress.sliderReleased.connect(
+            self.finish_seeking
+        )
+
+        self.player.positionChanged.connect(
+            self.update_position
+        )
+
+        self.player.durationChanged.connect(
+            self.update_duration
+        )
+
+        self.player.playbackStateChanged.connect(
+            self.update_play_button
+        )
+
+        self.player.mediaStatusChanged.connect(
+            self.handle_media_status
+        )
+
+    # =================================
+    # AUDIO METADATA
+    # =================================
+
+    @staticmethod
+    def read_tag(audio, names, default="Unknown"):
+
+        if audio is None or not audio.tags:
+            return default
+
+        tags = audio.tags
+
+        for name in names:
+
+            try:
+
+                value = tags.get(name)
+
+                if value:
+
+                    if isinstance(value, (list, tuple)):
+
+                        value = value[0]
+
+                    return str(value)
+
+            except Exception:
+                continue
+
+        return default
+
+    def get_metadata(self, file_path):
+
+        result = {
+            "artist": "Unknown Artist",
+            "album": "Unknown Album",
+            "title": file_path.stem
+        }
+
+        try:
+
+            audio = MutagenFile(
+                str(file_path)
+            )
+
+            if audio is None:
+                return result
+
+            result["title"] = self.read_tag(
+                audio,
+                ["TIT2", "title", "\xa9nam"],
+                file_path.stem
+            )
+
+            result["artist"] = self.read_tag(
+                audio,
+                ["TPE1", "artist", "\xa9ART", "aART"]
+            )
+
+            result["album"] = self.read_tag(
+                audio,
+                ["TALB", "album", "\xa9alb"]
+            )
+
+        except Exception:
+            pass
+
+        return result
+
     # =================================
     # LIBRARY
     # =================================
 
     def refresh_library(self):
 
-        self.tracks = list(
-            self.manager.get_media("Audio")
+        previous_id = (
+            self.current_track["id"]
+            if self.current_track else None
         )
+
+        self.tracks = []
+
+        for row in self.manager.get_media("Audio"):
+
+            track = dict(row)
+
+            metadata = self.get_metadata(
+                Path(track["file_path"])
+            )
+
+            track.update(metadata)
+
+            self.tracks.append(track)
+
+        self.refresh_browsing_filters()
+
+        self.refresh_track_list()
+
+        if previous_id is not None:
+
+            self.select_track_in_list(
+                previous_id
+            )
+
+    def refresh_browsing_filters(self):
+
+        selected_artist = (
+            self.artist_combo.currentText()
+        )
+
+        artists = sorted({
+            track["artist"]
+            for track in self.tracks
+        }, key=str.lower)
+
+        self.artist_combo.blockSignals(True)
+
+        self.artist_combo.clear()
+
+        self.artist_combo.addItem(
+            "All Artists"
+        )
+
+        self.artist_combo.addItems(
+            artists
+        )
+
+        index = self.artist_combo.findText(
+            selected_artist
+        )
+
+        if index >= 0:
+            self.artist_combo.setCurrentIndex(index)
+
+        self.artist_combo.blockSignals(False)
+
+        self.refresh_album_filter()
+
+    def refresh_album_filter(self):
+
+        artist = self.artist_combo.currentText()
+
+        if artist == "All Artists":
+
+            source = self.tracks
+
+        else:
+
+            source = [
+                track for track in self.tracks
+                if track["artist"] == artist
+            ]
+
+        albums = sorted({
+            track["album"]
+            for track in source
+        }, key=str.lower)
+
+        previous = self.album_combo.currentText()
+
+        self.album_combo.blockSignals(True)
+
+        self.album_combo.clear()
+
+        self.album_combo.addItem(
+            "All Albums"
+        )
+
+        self.album_combo.addItems(
+            albums
+        )
+
+        index = self.album_combo.findText(
+            previous
+        )
+
+        if index >= 0:
+            self.album_combo.setCurrentIndex(index)
+
+        self.album_combo.blockSignals(False)
+
+    def artist_changed(self):
+
+        self.refresh_album_filter()
 
         self.refresh_track_list()
 
     def refresh_track_list(self):
 
-        search_text = self.search.text().lower()
-
         tracks = list(self.tracks)
 
-        if self.current_filter == "Favorites":
+        if self.current_playlist_id is not None:
+
+            playlist_ids = {
+                track["id"]
+                for track in self.database.get_playlist_media(
+                    self.current_playlist_id
+                )
+            }
+
+            tracks = [
+                track for track in tracks
+                if track["id"] in playlist_ids
+            ]
+
+        if self.filter_combo.currentText() == "Favorites":
 
             tracks = [
                 track for track in tracks
                 if track["favorite"]
             ]
 
-        if search_text:
+        artist = self.artist_combo.currentText()
+
+        if artist != "All Artists":
 
             tracks = [
                 track for track in tracks
-                if search_text in track["title"].lower()
+                if track["artist"] == artist
+            ]
+
+        album = self.album_combo.currentText()
+
+        if album != "All Albums":
+
+            tracks = [
+                track for track in tracks
+                if track["album"] == album
+            ]
+
+        search = self.search.text().lower().strip()
+
+        if search:
+
+            tracks = [
+                track for track in tracks
+                if search in track["title"].lower()
+                or search in track["artist"].lower()
+                or search in track["album"].lower()
             ]
 
         sort_mode = self.sort_combo.currentText()
@@ -559,10 +937,13 @@ class AudioStudio(QWidget):
 
         for track in tracks:
 
-            favorite = "★ " if track["favorite"] else ""
+            favorite = (
+                "★ " if track["favorite"] else ""
+            )
 
             item = QListWidgetItem(
-                f"{favorite}♫   {track['title']}"
+                f"{favorite}{track['title']}\n"
+                f"   {track['artist']}  •  {track['album']}"
             )
 
             item.setData(
@@ -576,9 +957,31 @@ class AudioStudio(QWidget):
             f"{len(tracks)} tracks"
         )
 
-    def change_filter(self, value):
+        self.select_track_in_list(
+            self.current_track["id"]
+            if self.current_track else None
+        )
 
-        self.current_filter = value
+    def select_track_in_list(self, media_id):
+
+        if media_id is None:
+            return
+
+        for index in range(self.track_list.count()):
+
+            item = self.track_list.item(index)
+
+            if item.data(
+                Qt.ItemDataRole.UserRole
+            ) == media_id:
+
+                self.track_list.setCurrentRow(
+                    index
+                )
+
+                return
+
+    def change_filter(self):
 
         self.refresh_track_list()
 
@@ -588,7 +991,7 @@ class AudioStudio(QWidget):
 
     def refresh_playlists(self):
 
-        current_id = self.playlist_combo.currentData()
+        selected = self.playlist_combo.currentData()
 
         self.playlist_combo.blockSignals(True)
 
@@ -607,34 +1010,24 @@ class AudioStudio(QWidget):
             )
 
         index = self.playlist_combo.findData(
-            current_id
+            selected
         )
 
         if index >= 0:
 
-            self.playlist_combo.setCurrentIndex(index)
+            self.playlist_combo.setCurrentIndex(
+                index
+            )
 
         self.playlist_combo.blockSignals(False)
 
-    def change_playlist(self, index):
+    def change_playlist(self):
 
-        playlist_id = self.playlist_combo.currentData()
+        self.current_playlist_id = (
+            self.playlist_combo.currentData()
+        )
 
-        self.current_playlist_id = playlist_id
-
-        if playlist_id is None:
-
-            self.refresh_library()
-
-        else:
-
-            self.tracks = list(
-                self.database.get_playlist_media(
-                    playlist_id
-                )
-            )
-
-            self.refresh_track_list()
+        self.refresh_track_list()
 
     def create_playlist(self):
 
@@ -676,30 +1069,30 @@ class AudioStudio(QWidget):
         if answer != QMessageBox.StandardButton.Yes:
             return
 
-        self.database.delete_playlist(playlist_id)
+        self.database.delete_playlist(
+            playlist_id
+        )
 
         self.current_playlist_id = None
 
         self.refresh_playlists()
-        self.refresh_library()
+
+        self.refresh_track_list()
 
     def add_selected_to_playlist(self):
 
         playlist_id = self.playlist_combo.currentData()
 
-        if playlist_id is None:
+        item = self.track_list.currentItem()
+
+        if playlist_id is None or item is None:
 
             QMessageBox.information(
                 self,
                 "Playlist",
-                "Select a playlist first."
+                "Select a playlist and a track."
             )
 
-            return
-
-        item = self.track_list.currentItem()
-
-        if item is None:
             return
 
         media_id = item.data(
@@ -709,12 +1102,6 @@ class AudioStudio(QWidget):
         self.database.add_to_playlist(
             playlist_id,
             media_id
-        )
-
-        QMessageBox.information(
-            self,
-            "Playlist",
-            "Track added to playlist."
         )
 
     def remove_selected_from_playlist(self):
@@ -735,9 +1122,7 @@ class AudioStudio(QWidget):
             media_id
         )
 
-        self.change_playlist(
-            self.playlist_combo.currentIndex()
-        )
+        self.refresh_track_list()
 
     # =================================
     # PLAYBACK
@@ -746,7 +1131,6 @@ class AudioStudio(QWidget):
     def play_selected(self, item=None):
 
         if item is None:
-
             item = self.track_list.currentItem()
 
         if item is None:
@@ -756,11 +1140,14 @@ class AudioStudio(QWidget):
             Qt.ItemDataRole.UserRole
         )
 
-        for index, track in enumerate(self.playback_tracks):
+        for index, track in enumerate(
+            self.playback_tracks
+        ):
 
             if track["id"] == media_id:
 
                 self.play_track(index)
+
                 return
 
     def play_track(self, index):
@@ -768,48 +1155,47 @@ class AudioStudio(QWidget):
         if not 0 <= index < len(self.playback_tracks):
             return
 
-        self.save_playback_memory()
-
         track = self.playback_tracks[index]
 
-        file_path = Path(track["file_path"])
+        file_path = Path(
+            track["file_path"]
+        )
 
         if not file_path.is_file():
 
-            self.track_title.setText("File Not Found")
-
-            self.track_subtitle.setText(
-                str(file_path)
+            QMessageBox.warning(
+                self,
+                "Missing Audio",
+                f"The audio file could not be found:\n\n{file_path}"
             )
 
             return
 
-        self.current_index = index
-        self.current_track = track
+        self.save_playback_memory()
 
-        self.track_list.setCurrentRow(
-            next(
-                (
-                    i for i in range(self.track_list.count())
-                    if self.track_list.item(i).data(
-                        Qt.ItemDataRole.UserRole
-                    ) == track["id"]
-                ),
-                -1
-            )
-        )
+        self.current_index = index
+
+        self.current_track = track
 
         self.track_title.setText(
             track["title"]
         )
 
-        self.track_subtitle.setText(
-            file_path.name
+        self.track_artist.setText(
+            track["artist"]
         )
+
+        self.track_album.setText(
+            track["album"]
+        )
+
+        self.load_artwork(file_path)
 
         self.update_favorite_button()
 
-        self.load_artwork(file_path)
+        self.select_track_in_list(
+            track["id"]
+        )
 
         self.database.update_last_played(
             track["id"]
@@ -820,8 +1206,21 @@ class AudioStudio(QWidget):
             track["id"]
         )
 
+        self.database.set_setting(
+            "last_audio_position",
+            0
+        )
+
+        self.restoring_position = False
+
+        self.progress.setValue(0)
+
+        self.current_time.setText("00:00")
+
         self.player.setSource(
-            QUrl.fromLocalFile(str(file_path))
+            QUrl.fromLocalFile(
+                str(file_path)
+            )
         )
 
         self.player.play()
@@ -854,8 +1253,11 @@ class AudioStudio(QWidget):
         if self.shuffle_enabled:
 
             choices = [
-                i for i in range(len(self.playback_tracks))
-                if i != self.current_index
+                index
+                for index in range(
+                    len(self.playback_tracks)
+                )
+                if index != self.current_index
             ]
 
             if not choices:
@@ -864,7 +1266,9 @@ class AudioStudio(QWidget):
 
             else:
 
-                next_index = random.choice(choices)
+                next_index = random.choice(
+                    choices
+                )
 
         else:
 
@@ -899,7 +1303,9 @@ class AudioStudio(QWidget):
 
             if self.repeat_mode == "All":
 
-                previous_index = len(self.playback_tracks) - 1
+                previous_index = len(
+                    self.playback_tracks
+                ) - 1
 
             else:
 
@@ -908,24 +1314,30 @@ class AudioStudio(QWidget):
         self.play_track(previous_index)
 
     # =================================
-    # SHUFFLE / REPEAT
+    # SHUFFLE AND REPEAT
     # =================================
 
     def toggle_shuffle(self):
 
         self.shuffle_enabled = not self.shuffle_enabled
 
-        state = "ON" if self.shuffle_enabled else "OFF"
-
         self.shuffle_button.setText(
-            f"Shuffle: {state}"
+            "Shuffle: " +
+            ("ON" if self.shuffle_enabled else "OFF")
+        )
+
+        self.database.set_setting(
+            "audio_shuffle",
+            int(self.shuffle_enabled)
         )
 
     def toggle_repeat(self):
 
         modes = ["Off", "All", "One"]
 
-        index = modes.index(self.repeat_mode)
+        index = modes.index(
+            self.repeat_mode
+        )
 
         self.repeat_mode = modes[
             (index + 1) % len(modes)
@@ -933,6 +1345,11 @@ class AudioStudio(QWidget):
 
         self.repeat_button.setText(
             f"Repeat: {self.repeat_mode.upper()}"
+        )
+
+        self.database.set_setting(
+            "audio_repeat",
+            self.repeat_mode
         )
 
     # =================================
@@ -955,15 +1372,19 @@ class AudioStudio(QWidget):
             enabled
         )
 
-        self.current_track = dict(
-            self.current_track
+        self.current_track["favorite"] = int(
+            enabled
         )
 
-        self.current_track["favorite"] = int(enabled)
+        for track in self.tracks:
 
-        self.refresh_library()
+            if track["id"] == media_id:
+
+                track["favorite"] = int(enabled)
 
         self.update_favorite_button()
+
+        self.refresh_track_list()
 
     def update_favorite_button(self):
 
@@ -983,12 +1404,13 @@ class AudioStudio(QWidget):
             )
 
     # =================================
-    # ARTWORK
+    # ALBUM ARTWORK
     # =================================
 
     def load_artwork(self, file_path):
 
         self.artwork.setPixmap(QPixmap())
+
         self.artwork.setText("♫")
 
         try:
@@ -1002,7 +1424,7 @@ class AudioStudio(QWidget):
 
             image_data = None
 
-            # ID3 artwork
+            # ID3
 
             if audio.tags:
 
@@ -1011,9 +1433,10 @@ class AudioStudio(QWidget):
                     if key.startswith("APIC"):
 
                         image_data = audio.tags[key].data
+
                         break
 
-            # FLAC / Ogg artwork
+            # FLAC / OGG
 
             if image_data is None:
 
@@ -1027,15 +1450,17 @@ class AudioStudio(QWidget):
 
                     image_data = pictures[0].data
 
-            # MP4 artwork
+            # MP4
 
             if image_data is None and audio.tags:
 
-                covr = audio.tags.get("covr")
+                cover = audio.tags.get("covr")
 
-                if covr:
+                if cover:
 
-                    image_data = bytes(covr[0])
+                    image_data = bytes(
+                        cover[0]
+                    )
 
             if not image_data:
                 return
@@ -1045,19 +1470,24 @@ class AudioStudio(QWidget):
             ).hexdigest()
 
             artwork_path = (
-                self.artwork_dir / f"{digest}.jpg"
+                self.artwork_dir /
+                f"{digest}.jpg"
             )
 
-            artwork_path.write_bytes(image_data)
+            artwork_path.write_bytes(
+                image_data
+            )
 
             pixmap = QPixmap()
 
-            if pixmap.loadFromData(image_data):
+            if pixmap.loadFromData(
+                image_data
+            ):
 
                 self.artwork.setPixmap(
                     pixmap.scaled(
-                        240,
-                        240,
+                        250,
+                        250,
                         Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation
                     )
@@ -1087,12 +1517,34 @@ class AudioStudio(QWidget):
     def handle_media_status(self, status):
 
         if status == (
+            QMediaPlayer.MediaStatus.LoadedMedia
+        ):
+
+            if self.restoring_position:
+
+                position = int(
+                    self.database.get_setting(
+                        "last_audio_position",
+                        0
+                    )
+                )
+
+                self.player.setPosition(
+                    max(0, position)
+                )
+
+                self.restoring_position = False
+
+                self.player.pause()
+
+        elif status == (
             QMediaPlayer.MediaStatus.EndOfMedia
         ):
 
             if self.repeat_mode == "One":
 
                 self.player.setPosition(0)
+
                 self.player.play()
 
             else:
@@ -1115,24 +1567,25 @@ class AudioStudio(QWidget):
 
         self.user_seeking = False
 
+        self.save_playback_memory()
+
     def update_position(self, position):
 
         if not self.user_seeking:
 
-            self.progress.setValue(position)
+            self.progress.setValue(
+                position
+            )
 
         self.current_time.setText(
             self.format_time(position)
         )
 
-        self.database.set_setting(
-            "last_audio_position",
-            position
-        )
-
     def update_duration(self, duration):
 
-        self.progress.setRange(0, duration)
+        self.progress.setRange(
+            0, duration
+        )
 
         self.total_time.setText(
             self.format_time(duration)
@@ -1141,7 +1594,10 @@ class AudioStudio(QWidget):
     @staticmethod
     def format_time(milliseconds):
 
-        seconds = max(0, milliseconds // 1000)
+        seconds = max(
+            0,
+            milliseconds // 1000
+        )
 
         minutes = seconds // 60
 
@@ -1159,9 +1615,124 @@ class AudioStudio(QWidget):
             value / 100
         )
 
+        self.database.set_setting(
+            "audio_volume",
+            value
+        )
+
     # =================================
-    # PLAYBACK MEMORY
+    # SESSION RESTORATION
     # =================================
+
+    def restore_settings(self):
+
+        shuffle = self.database.get_setting(
+            "audio_shuffle",
+            "0"
+        )
+
+        self.shuffle_enabled = (
+            shuffle == "1"
+        )
+
+        self.shuffle_button.setText(
+            "Shuffle: " +
+            ("ON" if self.shuffle_enabled else "OFF")
+        )
+
+        repeat = self.database.get_setting(
+            "audio_repeat",
+            "Off"
+        )
+
+        if repeat not in ("Off", "All", "One"):
+            repeat = "Off"
+
+        self.repeat_mode = repeat
+
+        self.repeat_button.setText(
+            f"Repeat: {repeat.upper()}"
+        )
+
+        volume = int(
+            self.database.get_setting(
+                "audio_volume",
+                75
+            )
+        )
+
+        volume = max(0, min(100, volume))
+
+        self.volume_slider.setValue(
+            volume
+        )
+
+        self.audio_output.setVolume(
+            volume / 100
+        )
+
+    def restore_last_track(self):
+
+        media_id = self.database.get_setting(
+            "last_audio_track_id"
+        )
+
+        if not media_id:
+            return
+
+        try:
+            media_id = int(media_id)
+
+        except (TypeError, ValueError):
+            return
+
+        for index, track in enumerate(
+            self.playback_tracks
+        ):
+
+            if track["id"] == media_id:
+
+                self.current_index = index
+
+                self.current_track = track
+
+                self.track_title.setText(
+                    track["title"]
+                )
+
+                self.track_artist.setText(
+                    track["artist"]
+                )
+
+                self.track_album.setText(
+                    track["album"]
+                )
+
+                self.load_artwork(
+                    Path(track["file_path"])
+                )
+
+                self.update_favorite_button()
+
+                self.select_track_in_list(
+                    media_id
+                )
+
+                self.restoring_position = True
+
+                self.player.setSource(
+                    QUrl.fromLocalFile(
+                        track["file_path"]
+                    )
+                )
+
+                self.player.pause()
+
+                self.track_subtitle = self.track_subtitle if hasattr(
+                    self, "track_subtitle"
+                ) else None
+
+                return
 
     def save_playback_memory(self):
 
@@ -1185,5 +1756,7 @@ class AudioStudio(QWidget):
     def stop(self):
 
         self.save_playback_memory()
+
+        self.save_timer.stop()
 
         self.player.stop()
