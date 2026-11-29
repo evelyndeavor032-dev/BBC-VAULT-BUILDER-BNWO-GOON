@@ -7,11 +7,16 @@ from PyQt6.QtWidgets import (
 
 from interfaces.main_window import MainWindow
 
-from core.playlist_manager import install_playlist_upgrade
+from core.playlist_manager import (
+    install_playlist_upgrade
+)
 
 from interfaces.video_theater import (
-    VideoTheater,
     install_video_theater_upgrade
+)
+
+from interfaces.gallery import (
+    install_gallery_upgrade
 )
 
 
@@ -27,21 +32,25 @@ def main():
         "Personal Projects"
     )
 
-    # Preserve the Audio Studio playlist improvements.
+    # Audio Studio playlist improvements.
 
     install_playlist_upgrade()
 
-    # Install the independent Video Theater interface.
+    # Integrated Video Theater.
 
     install_video_theater_upgrade()
+
+    # New Gallery interface.
+
+    install_gallery_upgrade()
 
     window = MainWindow()
 
     window.setWindowTitle(
-        "BBC Vault Builder v1.2"
+        "BBC Vault Builder v1.3"
     )
 
-    # Update the sidebar version label.
+    # Update sidebar version label.
 
     for label in window.findChildren(QLabel):
 
@@ -50,7 +59,7 @@ def main():
         ):
 
             label.setText(
-                "BBC Vault Builder v1.2"
+                "BBC Vault Builder v1.3"
             )
 
     window.show()
