@@ -1,80 +1,72 @@
 import sys
 
-from PyQt6.QtWidgets import (
-    QApplication,
-    QLabel
-)
+from PyQt6.QtWidgets import QApplication, QLabel
 
 from interfaces.main_window import MainWindow
 
-from core.playlist_manager import (
-    install_playlist_upgrade
-)
+# ==========================================
+# MODULE INTEGRATIONS
+# ==========================================
 
-from interfaces.video_theater import (
-    install_video_theater_upgrade
-)
+from core.playlist_manager import install_playlist_upgrade
 
-from interfaces.gallery import (
-    install_gallery_upgrade
-)
+from interfaces.video_theater import install_video_theater_upgrade
 
-from interfaces.collections import (
-    install_collections_upgrade
-)
+from interfaces.gallery import install_gallery_upgrade
 
+from interfaces.collections import install_collections_upgrade
+
+from interfaces.downloads_imports import install_downloads_imports_upgrade
+
+
+# ==========================================
+# APPLICATION
+# ==========================================
 
 def main():
 
     app = QApplication(sys.argv)
 
-    app.setApplicationName(
-        "BBC Vault Builder"
-    )
+    app.setApplicationName("BBC Vault Builder")
+    app.setOrganizationName("BBC Vault Builder")
 
-    app.setOrganizationName(
-        "Personal Projects"
-    )
-
-    # Audio Studio playlist improvements.
+    # ======================================
+    # INSTALL MODULE UPGRADES
+    # ======================================
 
     install_playlist_upgrade()
 
-    # Integrated Video Theater.
-
     install_video_theater_upgrade()
-
-    # Gallery interface.
 
     install_gallery_upgrade()
 
-    # Collections interface.
-
     install_collections_upgrade()
+
+    install_downloads_imports_upgrade()
+
+    # ======================================
+    # CREATE MAIN WINDOW
+    # ======================================
 
     window = MainWindow()
 
-    window.setWindowTitle(
-        "BBC Vault Builder v1.4"
-    )
+    window.setWindowTitle("BBC Vault Builder v1.5")
 
-    # Update sidebar version label.
-
+    # Update the visible version label, if present.
     for label in window.findChildren(QLabel):
 
-        if label.text().startswith(
-            "BBC Vault Builder v1."
-        ):
+        if label.text().startswith("BBC Vault Builder v1."):
 
-            label.setText(
-                "BBC Vault Builder v1.4"
-            )
+            label.setText("BBC Vault Builder v1.5")
 
     window.show()
 
     sys.exit(app.exec())
 
 
-if __name__ == "__main__":
+# ==========================================
+# ENTRY POINT
+# ==========================================
 
+if __name__ == "__main__":
     main()
