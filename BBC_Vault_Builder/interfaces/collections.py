@@ -1,5 +1,3 @@
-import os
-
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
@@ -127,7 +125,6 @@ class AddMediaDialog(QDialog):
         for record in records:
 
             media_type = record["media_type"]
-
             title = record["title"]
 
             if record["already_added"]:
@@ -345,9 +342,7 @@ class CollectionsPage(QWidget):
             self.delete_button
         )
 
-        left_layout.addLayout(
-            left_buttons
-        )
+        left_layout.addLayout(left_buttons)
 
         # RIGHT PANEL
 
@@ -379,9 +374,7 @@ class CollectionsPage(QWidget):
             "color: #B8B4C8;"
         )
 
-        self.collection_description.setWordWrap(
-            True
-        )
+        self.collection_description.setWordWrap(True)
 
         right_layout.addWidget(
             self.collection_description
@@ -457,9 +450,7 @@ class CollectionsPage(QWidget):
             self.refresh_button
         )
 
-        right_layout.addLayout(
-            media_buttons
-        )
+        right_layout.addLayout(media_buttons)
 
         splitter.addWidget(left_panel)
         splitter.addWidget(right_panel)
@@ -467,8 +458,6 @@ class CollectionsPage(QWidget):
         splitter.setSizes([300, 750])
 
         root.addWidget(splitter)
-
-        # Initial state
 
         self.update_button_states()
 
@@ -518,7 +507,6 @@ class CollectionsPage(QWidget):
         new_id = cursor.lastrowid
 
         self.refresh_collections()
-
         self.select_collection(new_id)
 
     def rename_collection(self):
@@ -616,7 +604,6 @@ class CollectionsPage(QWidget):
         self.current_collection_id = None
 
         self.refresh_collections()
-
         self.clear_details()
 
     # ==========================================
@@ -628,7 +615,6 @@ class CollectionsPage(QWidget):
         previous_id = self.current_collection_id
 
         self.collection_list.blockSignals(True)
-
         self.collection_list.clear()
 
         rows = self.database.connection.execute("""
@@ -648,7 +634,6 @@ class CollectionsPage(QWidget):
         for row in rows:
 
             record = dict(row)
-
             self.all_collections.append(record)
 
         self.populate_collections(
@@ -702,9 +687,7 @@ class CollectionsPage(QWidget):
 
     def select_collection(self, collection_id):
 
-        for index in range(
-            self.collection_list.count()
-        ):
+        for index in range(self.collection_list.count()):
 
             item = self.collection_list.item(index)
 
@@ -712,17 +695,10 @@ class CollectionsPage(QWidget):
                 Qt.ItemDataRole.UserRole
             ) == collection_id:
 
-                self.collection_list.setCurrentItem(
-                    item
-                )
-
+                self.collection_list.setCurrentItem(item)
                 return
 
-    def collection_selected(
-        self,
-        current,
-        previous=None
-    ):
+    def collection_selected(self, current, previous=None):
 
         if current is None:
 
@@ -738,7 +714,6 @@ class CollectionsPage(QWidget):
         )
 
         self.refresh_collection_contents()
-
         self.update_button_states()
 
     def clear_details(self):
@@ -768,12 +743,14 @@ class CollectionsPage(QWidget):
         if self.current_collection_id is None:
             return
 
+        # FIXED: The trailing comma makes this a one-item tuple.
+
         collection = self.database.connection.execute("""
             SELECT *
             FROM collections
             WHERE id = ?
         """, (
-            self.current_collection_id
+            self.current_collection_id,
         )).fetchone()
 
         if collection is None:
@@ -790,6 +767,8 @@ class CollectionsPage(QWidget):
             "Your custom media collection."
         )
 
+        # FIXED: Same one-item tuple correction here.
+
         rows = self.database.connection.execute("""
             SELECT media.*
             FROM media
@@ -798,7 +777,7 @@ class CollectionsPage(QWidget):
             WHERE collection_items.collection_id = ?
             ORDER BY media.title COLLATE NOCASE
         """, (
-            self.current_collection_id
+            self.current_collection_id,
         )).fetchall()
 
         self.media_list.clear()
@@ -810,7 +789,6 @@ class CollectionsPage(QWidget):
             media_type = record["media_type"]
 
             path = Path(record["file_path"])
-
             exists = path.is_file()
 
             icons = {
@@ -989,7 +967,6 @@ class CollectionsPage(QWidget):
             return
 
         path = Path(record["file_path"])
-
         exists = path.is_file()
 
         size = record["file_size"]
@@ -1062,7 +1039,6 @@ def install_collections_upgrade():
     from interfaces.main_window import MainWindow
 
     original_create_pages = MainWindow.create_pages
-
     original_refresh = MainWindow.refresh_library_views
 
     def upgraded_create_pages(self):
@@ -1071,14 +1047,9 @@ def install_collections_upgrade():
 
         old_page = self.collections_page
 
-        old_index = self.pages.indexOf(
-            old_page
-        )
+        old_index = self.pages.indexOf(old_page)
 
-        self.pages.removeWidget(
-            old_page
-        )
-
+        self.pages.removeWidget(old_page)
         old_page.deleteLater()
 
         self.collections_page = CollectionsPage(
@@ -1103,5 +1074,4 @@ def install_collections_upgrade():
             self.collections_page.refresh_collections()
 
     MainWindow.create_pages = upgraded_create_pages
-
     MainWindow.refresh_library_views = upgraded_refresh
