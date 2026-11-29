@@ -19,6 +19,10 @@ from interfaces.gallery import (
     install_gallery_upgrade
 )
 
+from interfaces.collections import (
+    install_collections_upgrade
+)
+
 
 def main():
 
@@ -40,14 +44,18 @@ def main():
 
     install_video_theater_upgrade()
 
-    # New Gallery interface.
+    # Gallery interface.
 
     install_gallery_upgrade()
+
+    # Collections interface.
+
+    install_collections_upgrade()
 
     window = MainWindow()
 
     window.setWindowTitle(
-        "BBC Vault Builder v1.3"
+        "BBC Vault Builder v1.4"
     )
 
     # Update sidebar version label.
@@ -59,7 +67,7 @@ def main():
         ):
 
             label.setText(
-                "BBC Vault Builder v1.3"
+                "BBC Vault Builder v1.4"
             )
 
     window.show()
