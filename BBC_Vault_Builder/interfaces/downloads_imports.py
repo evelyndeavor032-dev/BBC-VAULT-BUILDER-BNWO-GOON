@@ -1,5 +1,7 @@
 import hashlib
+import shutil
 import sqlite3
+
 from pathlib import Path
 
 from mutagen import File as MutagenFile
@@ -19,10 +21,13 @@ from PyQt6.QtWidgets import (
     QFrame,
     QProgressBar,
     QSplitter,
-    QAbstractItemView
+    QAbstractItemView,
+    QComboBox,
+    QLineEdit,
+    QGroupBox
 )
 
-from core.database import DATABASE_PATH
+from core.database import DATABASE_PATH, BASE_DIR
 
 from core.media_manager import (
     AUDIO_EXTENSIONS,
@@ -32,9 +37,11 @@ from core.media_manager import (
 )
 
 
-# ==========================================
-# SUPPORTED MEDIA FORMATS
-# ==========================================
+# =====================================================
+# STORAGE CONFIGURATION
+# =====================================================
+
+DEFAULT_STORAGE_ROOT = BASE_DIR / "media"
 
 MEDIA_TYPES = {}
 
@@ -51,30 +58,91 @@ for extension in GIF_EXTENSIONS:
     MEDIA_TYPES[extension] = "GIFs"
 
 
-# ==========================================
+# =====================================================
+# DATABASE MIGRATION
+# =====================================================
+
+def initialize_storage_database(connection):
+
+    columns = {
+        row[1]
+        for row in connection.execute(
+            "PRAGMA table_info(media)"
+        ).fetchall()
+    }
+
+    if "storage_mode" not in columns:
+
+        connection.execute("""
+            ALTER TABLE media
+            ADD COLUMN storage_mode TEXT
+            NOT NULL DEFAULT 'external'
+        """)
+
+    if "original_path" not in columns:
+
+        connection.execute("""
+            ALTER TABLE media
+            ADD COLUMN original_path TEXT
+            DEFAULT ''
+        """)
+
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS import_hashes (
+
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+            media_id INTEGER NOT NULL UNIQUE,
+
+            file_path TEXT NOT NULL,
+
+            sha256 TEXT NOT NULL UNIQUE,
+
+            date_hashed TIMESTAMP
+            DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    connection.commit()
+
+
+# =====================================================
 # IMPORT WORKER
-# ==========================================
+# =====================================================
 
 class ImportWorker(QThread):
 
     progress = pyqtSignal(int, int, str)
+
     activity = pyqtSignal(str)
+
     completed = pyqtSignal(object)
 
-    def __init__(self, sources):
+    def __init__(
+        self,
+        sources,
+        storage_mode,
+        storage_root
+    ):
 
         super().__init__()
 
         self.sources = list(sources)
+
+        self.storage_mode = storage_mode
+
+        self.storage_root = Path(storage_root)
+
         self.cancel_requested = False
 
-    # ======================================
+    # =================================================
     # FILE DISCOVERY
-    # ======================================
+    # =================================================
 
     def discover_files(self):
 
         discovered = []
+
         seen = set()
 
         for source in self.sources:
@@ -116,13 +184,14 @@ class ImportWorker(QThread):
                     continue
 
                 seen.add(resolved)
+
                 discovered.append(candidate)
 
         return discovered
 
-    # ======================================
-    # SHA-256 HASHING
-    # ======================================
+    # =================================================
+    # SHA-256
+    # =================================================
 
     @staticmethod
     def calculate_hash(file_path):
@@ -142,9 +211,9 @@ class ImportWorker(QThread):
 
         return digest.hexdigest()
 
-    # ======================================
-    # AUDIO METADATA
-    # ======================================
+    # =================================================
+    # AUDIO DURATION
+    # =================================================
 
     @staticmethod
     def detect_duration(file_path):
@@ -175,32 +244,9 @@ class ImportWorker(QThread):
 
         return 0
 
-    # ======================================
-    # HASH DATABASE
-    # ======================================
-
-    def initialize_hash_table(self, connection):
-
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS import_hashes (
-
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-
-                media_id INTEGER NOT NULL UNIQUE,
-
-                file_path TEXT NOT NULL,
-
-                sha256 TEXT NOT NULL UNIQUE,
-
-                date_hashed TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-
-        connection.commit()
-
-    # ======================================
-    # INDEX EXISTING LIBRARY
-    # ======================================
+    # =================================================
+    # EXISTING LIBRARY HASHES
+    # =================================================
 
     def index_existing_media(self, connection):
 
@@ -217,6 +263,7 @@ class ImportWorker(QThread):
                 return
 
             media_id = row[0]
+
             file_path = Path(row[1])
 
             indexed = connection.execute("""
@@ -256,16 +303,91 @@ class ImportWorker(QThread):
             except Exception as error:
 
                 self.activity.emit(
-                    f"Could not index {file_path.name}: {error}"
+                    f"Hash error: {file_path.name} — {error}"
                 )
 
             self.activity.emit(
                 f"Checking existing library: {index}/{total}"
             )
 
-    # ======================================
-    # PROCESS ONE FILE
-    # ======================================
+    # =================================================
+    # UNIQUE MANAGED DESTINATION
+    # =================================================
+
+    @staticmethod
+    def unique_destination(folder, filename):
+
+        folder = Path(folder)
+
+        original = Path(filename)
+
+        destination = folder / original.name
+
+        counter = 1
+
+        while destination.exists():
+
+            destination = folder / (
+                f"{original.stem}_{counter}"
+                f"{original.suffix}"
+            )
+
+            counter += 1
+
+        return destination
+
+    # =================================================
+    # MANAGED STORAGE COPY
+    # =================================================
+
+    def copy_to_managed_storage(
+        self,
+        source,
+        media_type
+    ):
+
+        destination_folder = (
+            self.storage_root / media_type
+        )
+
+        destination_folder.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        source_resolved = source.resolve()
+
+        try:
+
+            if source_resolved.is_relative_to(
+                destination_folder.resolve()
+            ):
+
+                return source_resolved
+
+        except (OSError, ValueError):
+
+            pass
+
+        destination = self.unique_destination(
+            destination_folder,
+            source.name
+        )
+
+        self.activity.emit(
+            f"Copying to managed storage: {source.name}"
+        )
+
+        shutil.copy2(
+            source,
+            destination
+        )
+
+        return destination
+
+    # =================================================
+    # PROCESS FILE
+    # =================================================
 
     def process_file(self, connection, file_path):
 
@@ -279,12 +401,14 @@ class ImportWorker(QThread):
                 f"Unsupported format: {file_path.name}"
             )
 
+        copied_file = None
+
         try:
 
             if not file_path.is_file():
 
                 return "error", (
-                    f"File no longer exists: {file_path.name}"
+                    f"Missing file: {file_path.name}"
                 )
 
             file_size = file_path.stat().st_size
@@ -292,12 +416,20 @@ class ImportWorker(QThread):
             if file_size <= 0:
 
                 return "error", (
-                    f"Empty or invalid file: {file_path.name}"
+                    f"Empty file: {file_path.name}"
                 )
 
-            digest = self.calculate_hash(file_path)
+            source_path = str(
+                file_path.resolve()
+            )
 
-            # Check duplicate content.
+            digest = self.calculate_hash(
+                file_path
+            )
+
+            # -----------------------------------------
+            # DUPLICATE CONTENT CHECK
+            # -----------------------------------------
 
             duplicate = connection.execute("""
                 SELECT media_id
@@ -311,17 +443,15 @@ class ImportWorker(QThread):
                     f"Duplicate detected: {file_path.name}"
                 )
 
-            resolved_path = str(
-                file_path.resolve()
-            )
-
-            # Check duplicate paths.
+            # -----------------------------------------
+            # DUPLICATE PATH CHECK
+            # -----------------------------------------
 
             existing = connection.execute("""
                 SELECT id
                 FROM media
                 WHERE file_path = ?
-            """, (resolved_path,)).fetchone()
+            """, (source_path,)).fetchone()
 
             if existing:
 
@@ -335,15 +465,42 @@ class ImportWorker(QThread):
                     VALUES (?, ?, ?)
                 """, (
                     existing[0],
-                    resolved_path,
+                    source_path,
                     digest
                 ))
 
                 connection.commit()
 
                 return "duplicate", (
-                    f"Already in library: {file_path.name}"
+                    f"Already registered: {file_path.name}"
                 )
+
+            # -----------------------------------------
+            # STORAGE MODE
+            # -----------------------------------------
+
+            if self.storage_mode == "managed":
+
+                copied_file = self.copy_to_managed_storage(
+                    file_path,
+                    media_type
+                )
+
+                stored_path = str(
+                    copied_file.resolve()
+                )
+
+                original_path = source_path
+
+            else:
+
+                stored_path = source_path
+
+                original_path = source_path
+
+            # -----------------------------------------
+            # AUDIO DURATION
+            # -----------------------------------------
 
             duration = 0
 
@@ -353,7 +510,9 @@ class ImportWorker(QThread):
                     file_path
                 )
 
-            # Register media.
+            # -----------------------------------------
+            # DATABASE REGISTRATION
+            # -----------------------------------------
 
             cursor = connection.execute("""
                 INSERT INTO media
@@ -363,21 +522,23 @@ class ImportWorker(QThread):
                     media_type,
                     extension,
                     file_size,
-                    duration
+                    duration,
+                    storage_mode,
+                    original_path
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 file_path.stem,
-                resolved_path,
+                stored_path,
                 media_type,
                 extension,
                 file_size,
-                duration
+                duration,
+                self.storage_mode,
+                original_path
             ))
 
             media_id = cursor.lastrowid
-
-            # Save fingerprint.
 
             connection.execute("""
                 INSERT INTO import_hashes
@@ -389,27 +550,48 @@ class ImportWorker(QThread):
                 VALUES (?, ?, ?)
             """, (
                 media_id,
-                resolved_path,
+                stored_path,
                 digest
             ))
 
             connection.commit()
 
+            if self.storage_mode == "managed":
+
+                return "imported", (
+                    f"Managed import: {file_path.name}"
+                )
+
             return "imported", (
-                f"Imported: {file_path.name}"
+                f"External import: {file_path.name}"
             )
 
         except Exception as error:
 
             connection.rollback()
 
+            # Only remove copies created by this operation.
+            # Never delete the original source.
+
+            if copied_file is not None:
+
+                try:
+
+                    if copied_file.exists():
+
+                        copied_file.unlink()
+
+                except OSError:
+
+                    pass
+
             return "error", (
                 f"Failed: {file_path.name} — {error}"
             )
 
-    # ======================================
+    # =================================================
     # WORKER EXECUTION
-    # ======================================
+    # =================================================
 
     def run(self):
 
@@ -420,7 +602,8 @@ class ImportWorker(QThread):
             "duplicates": 0,
             "unsupported": 0,
             "errors": 0,
-            "cancelled": False
+            "cancelled": False,
+            "storage_mode": self.storage_mode
         }
 
         try:
@@ -430,9 +613,20 @@ class ImportWorker(QThread):
                 timeout=30
             )
 
-            self.initialize_hash_table(
+            initialize_storage_database(
                 connection
             )
+
+            self.activity.emit(
+                "Preparing dual-storage database..."
+            )
+
+            if self.storage_mode == "managed":
+
+                self.storage_root.mkdir(
+                    parents=True,
+                    exist_ok=True
+                )
 
             self.activity.emit(
                 "Checking existing library fingerprints..."
@@ -447,10 +641,6 @@ class ImportWorker(QThread):
                 summary["cancelled"] = True
 
                 return
-
-            self.activity.emit(
-                "Scanning selected sources..."
-            )
 
             files = self.discover_files()
 
@@ -468,6 +658,7 @@ class ImportWorker(QThread):
                 if self.cancel_requested:
 
                     summary["cancelled"] = True
+
                     break
 
                 self.progress.emit(
@@ -521,6 +712,7 @@ class ImportWorker(QThread):
         finally:
 
             if connection is not None:
+
                 connection.close()
 
             self.completed.emit(summary)
@@ -530,9 +722,9 @@ class ImportWorker(QThread):
         self.cancel_requested = True
 
 
-# ==========================================
+# =====================================================
 # DOWNLOADS & IMPORTS PAGE
-# ==========================================
+# =====================================================
 
 class DownloadsImportsPage(QWidget):
 
@@ -543,13 +735,16 @@ class DownloadsImportsPage(QWidget):
         self.manager = manager
 
         self.sources = []
+
         self.worker = None
 
         self.setup_ui()
 
-    # ======================================
+        self.load_storage_settings()
+
+    # =================================================
     # INTERFACE
-    # ======================================
+    # =================================================
 
     def setup_ui(self):
 
@@ -559,7 +754,7 @@ class DownloadsImportsPage(QWidget):
             30, 30, 30, 30
         )
 
-        root.setSpacing(16)
+        root.setSpacing(14)
 
         title = QLabel(
             "Downloads & Imports"
@@ -570,8 +765,8 @@ class DownloadsImportsPage(QWidget):
         root.addWidget(title)
 
         description = QLabel(
-            "Import and manage media from your computer. "
-            "Your original files will never be moved or deleted."
+            "Import local media into your personal vault. "
+            "Choose between managed storage and external tracking."
         )
 
         description.setWordWrap(True)
@@ -582,9 +777,100 @@ class DownloadsImportsPage(QWidget):
 
         root.addWidget(description)
 
-        # ==================================
+        # ---------------------------------------------
+        # STORAGE SETTINGS
+        # ---------------------------------------------
+
+        storage_group = QGroupBox(
+            "Storage Configuration"
+        )
+
+        storage_layout = QVBoxLayout(
+            storage_group
+        )
+
+        mode_row = QHBoxLayout()
+
+        mode_label = QLabel(
+            "Import Storage Mode:"
+        )
+
+        mode_row.addWidget(mode_label)
+
+        self.storage_mode_combo = QComboBox()
+
+        self.storage_mode_combo.addItem(
+            "Managed Storage — Copy into the vault",
+            "managed"
+        )
+
+        self.storage_mode_combo.addItem(
+            "External Storage — Track original paths",
+            "external"
+        )
+
+        mode_row.addWidget(
+            self.storage_mode_combo,
+            1
+        )
+
+        storage_layout.addLayout(mode_row)
+
+        location_row = QHBoxLayout()
+
+        location_label = QLabel(
+            "Managed Storage Location:"
+        )
+
+        location_row.addWidget(location_label)
+
+        self.storage_path_edit = QLineEdit()
+
+        self.storage_path_edit.setReadOnly(True)
+
+        location_row.addWidget(
+            self.storage_path_edit,
+            1
+        )
+
+        self.browse_storage_button = QPushButton(
+            "Browse..."
+        )
+
+        self.browse_storage_button.clicked.connect(
+            lambda checked=False: self.choose_storage_location()
+        )
+
+        location_row.addWidget(
+            self.browse_storage_button
+        )
+
+        storage_layout.addLayout(location_row)
+
+        self.storage_info_label = QLabel(
+            "Managed files are copied into the vault. "
+            "External files remain in their original locations."
+        )
+
+        self.storage_info_label.setWordWrap(True)
+
+        self.storage_info_label.setStyleSheet(
+            "color: #B69AFF;"
+        )
+
+        storage_layout.addWidget(
+            self.storage_info_label
+        )
+
+        root.addWidget(storage_group)
+
+        self.storage_mode_combo.currentIndexChanged.connect(
+            self.storage_mode_changed
+        )
+
+        # ---------------------------------------------
         # TOOLBAR
-        # ==================================
+        # ---------------------------------------------
 
         toolbar = QHBoxLayout()
 
@@ -600,7 +886,9 @@ class DownloadsImportsPage(QWidget):
             lambda checked=False: self.select_files()
         )
 
-        toolbar.addWidget(self.files_button)
+        toolbar.addWidget(
+            self.files_button
+        )
 
         self.folders_button = QPushButton(
             "▣  Import Folders"
@@ -610,7 +898,9 @@ class DownloadsImportsPage(QWidget):
             lambda checked=False: self.select_folder()
         )
 
-        toolbar.addWidget(self.folders_button)
+        toolbar.addWidget(
+            self.folders_button
+        )
 
         self.remove_button = QPushButton(
             "Remove Selected"
@@ -620,19 +910,19 @@ class DownloadsImportsPage(QWidget):
             lambda checked=False: self.remove_selected()
         )
 
-        toolbar.addWidget(self.remove_button)
+        toolbar.addWidget(
+            self.remove_button
+        )
 
         root.addLayout(toolbar)
 
-        # ==================================
-        # SPLITTER
-        # ==================================
+        # ---------------------------------------------
+        # QUEUE AND ACTIVITY
+        # ---------------------------------------------
 
         splitter = QSplitter(
             Qt.Orientation.Horizontal
         )
-
-        # QUEUE PANEL
 
         queue_panel = QFrame()
 
@@ -640,15 +930,9 @@ class DownloadsImportsPage(QWidget):
             queue_panel
         )
 
-        queue_title = QLabel(
-            "Import Queue"
+        queue_layout.addWidget(
+            QLabel("Import Queue")
         )
-
-        queue_title.setStyleSheet(
-            "font-size: 14pt; font-weight: bold;"
-        )
-
-        queue_layout.addWidget(queue_title)
 
         self.queue_list = QListWidget()
 
@@ -672,23 +956,15 @@ class DownloadsImportsPage(QWidget):
             self.queue_count
         )
 
-        # ACTIVITY PANEL
-
         activity_panel = QFrame()
 
         activity_layout = QVBoxLayout(
             activity_panel
         )
 
-        activity_title = QLabel(
-            "Import Activity"
+        activity_layout.addWidget(
+            QLabel("Import Activity")
         )
-
-        activity_title.setStyleSheet(
-            "font-size: 14pt; font-weight: bold;"
-        )
-
-        activity_layout.addWidget(activity_title)
 
         self.activity_list = QListWidget()
 
@@ -697,15 +973,16 @@ class DownloadsImportsPage(QWidget):
         )
 
         splitter.addWidget(queue_panel)
+
         splitter.addWidget(activity_panel)
 
         splitter.setSizes([450, 550])
 
         root.addWidget(splitter)
 
-        # ==================================
+        # ---------------------------------------------
         # PROGRESS
-        # ==================================
+        # ---------------------------------------------
 
         self.current_file_label = QLabel(
             "Ready to import."
@@ -720,15 +997,16 @@ class DownloadsImportsPage(QWidget):
         self.progress_bar = QProgressBar()
 
         self.progress_bar.setRange(0, 100)
+
         self.progress_bar.setValue(0)
 
         root.addWidget(
             self.progress_bar
         )
 
-        # ==================================
-        # ACTION BUTTONS
-        # ==================================
+        # ---------------------------------------------
+        # ACTIONS
+        # ---------------------------------------------
 
         bottom = QHBoxLayout()
 
@@ -744,7 +1022,9 @@ class DownloadsImportsPage(QWidget):
             lambda checked=False: self.start_import()
         )
 
-        bottom.addWidget(self.start_button)
+        bottom.addWidget(
+            self.start_button
+        )
 
         self.cancel_button = QPushButton(
             "Cancel Import"
@@ -756,7 +1036,9 @@ class DownloadsImportsPage(QWidget):
             lambda checked=False: self.cancel_import()
         )
 
-        bottom.addWidget(self.cancel_button)
+        bottom.addWidget(
+            self.cancel_button
+        )
 
         self.clear_button = QPushButton(
             "Clear Queue"
@@ -766,15 +1048,117 @@ class DownloadsImportsPage(QWidget):
             lambda checked=False: self.clear_queue()
         )
 
-        bottom.addWidget(self.clear_button)
+        bottom.addWidget(
+            self.clear_button
+        )
 
         root.addLayout(bottom)
 
-        self.update_queue_count()
+    # =================================================
+    # STORAGE SETTINGS
+    # =================================================
 
-    # ======================================
+    def load_storage_settings(self):
+
+        database = self.manager.database
+
+        saved_root = database.get_setting(
+            "managed_storage_root",
+            str(DEFAULT_STORAGE_ROOT)
+        )
+
+        saved_mode = database.get_setting(
+            "preferred_storage_mode",
+            "managed"
+        )
+
+        self.storage_path_edit.setText(
+            str(Path(saved_root))
+        )
+
+        index = self.storage_mode_combo.findData(
+            saved_mode
+        )
+
+        if index >= 0:
+
+            self.storage_mode_combo.setCurrentIndex(
+                index
+            )
+
+        self.update_storage_information()
+
+    def save_storage_settings(self):
+
+        database = self.manager.database
+
+        database.set_setting(
+            "managed_storage_root",
+            self.storage_path_edit.text()
+        )
+
+        database.set_setting(
+            "preferred_storage_mode",
+            self.storage_mode_combo.currentData()
+        )
+
+    def storage_mode_changed(self):
+
+        self.update_storage_information()
+
+        if hasattr(self, "manager"):
+
+            self.save_storage_settings()
+
+    def update_storage_information(self):
+
+        mode = self.storage_mode_combo.currentData()
+
+        managed = mode == "managed"
+
+        self.storage_path_edit.setEnabled(
+            managed
+        )
+
+        self.browse_storage_button.setEnabled(
+            managed
+        )
+
+        if managed:
+
+            self.storage_info_label.setText(
+                "Managed Storage: files are copied into "
+                "the selected vault folder. Original files "
+                "are left untouched."
+            )
+
+        else:
+
+            self.storage_info_label.setText(
+                "External Storage: files stay exactly where "
+                "they are. The vault only records their paths."
+            )
+
+    def choose_storage_location(self):
+
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "Choose Managed Storage Folder",
+            self.storage_path_edit.text()
+        )
+
+        if not folder:
+            return
+
+        self.storage_path_edit.setText(
+            str(Path(folder).resolve())
+        )
+
+        self.save_storage_settings()
+
+    # =================================================
     # SELECT FILES
-    # ======================================
+    # =================================================
 
     def select_files(self):
 
@@ -801,9 +1185,9 @@ class DownloadsImportsPage(QWidget):
                 file_path
             )
 
-    # ======================================
+    # =================================================
     # SELECT FOLDER
-    # ======================================
+    # =================================================
 
     def select_folder(self):
 
@@ -819,9 +1203,9 @@ class DownloadsImportsPage(QWidget):
                 folder
             )
 
-    # ======================================
-    # ADD QUEUE SOURCE
-    # ======================================
+    # =================================================
+    # QUEUE
+    # =================================================
 
     def add_source(self, source_type, path):
 
@@ -831,31 +1215,21 @@ class DownloadsImportsPage(QWidget):
 
         for source in self.sources:
 
-            if (
-                source["path"].casefold()
-                == resolved.casefold()
-            ):
+            if source["path"].casefold() == resolved.casefold():
 
                 return
 
-        source = {
+        self.sources.append({
             "type": source_type,
             "path": resolved
-        }
+        })
 
-        self.sources.append(source)
+        icon = "📁" if source_type == "folder" else "📄"
 
-        icon = (
-            "📁"
-            if source_type == "folder"
-            else "📄"
-        )
-
-        label = (
-            f"{icon}  {Path(resolved).name}"
-        )
+        label = f"{icon}  {Path(resolved).name}"
 
         if source_type == "folder":
+
             label += "  [Folder]"
 
         item = QListWidgetItem(label)
@@ -869,18 +1243,12 @@ class DownloadsImportsPage(QWidget):
 
         self.update_queue_count()
 
-    # ======================================
-    # REMOVE SELECTED
-    # ======================================
-
     def remove_selected(self):
 
         if self.worker and self.worker.isRunning():
             return
 
-        selected = self.queue_list.selectedItems()
-
-        for item in selected:
+        for item in self.queue_list.selectedItems():
 
             path = item.data(
                 Qt.ItemDataRole.UserRole
@@ -897,10 +1265,6 @@ class DownloadsImportsPage(QWidget):
             )
 
         self.update_queue_count()
-
-    # ======================================
-    # CLEAR QUEUE
-    # ======================================
 
     def clear_queue(self):
 
@@ -919,9 +1283,9 @@ class DownloadsImportsPage(QWidget):
             f"{len(self.sources)} sources queued"
         )
 
-    # ======================================
+    # =================================================
     # START IMPORT
-    # ======================================
+    # =================================================
 
     def start_import(self):
 
@@ -933,10 +1297,37 @@ class DownloadsImportsPage(QWidget):
             QMessageBox.information(
                 self,
                 "Import Queue",
-                "Add files or folders to the queue first."
+                "Add files or folders first."
             )
 
             return
+
+        mode = self.storage_mode_combo.currentData()
+
+        storage_root = Path(
+            self.storage_path_edit.text()
+        )
+
+        if mode == "managed":
+
+            try:
+
+                storage_root.mkdir(
+                    parents=True,
+                    exist_ok=True
+                )
+
+            except OSError as error:
+
+                QMessageBox.critical(
+                    self,
+                    "Storage Error",
+                    f"Cannot access managed storage:\n{error}"
+                )
+
+                return
+
+        self.save_storage_settings()
 
         self.activity_list.clear()
 
@@ -947,7 +1338,9 @@ class DownloadsImportsPage(QWidget):
         )
 
         self.worker = ImportWorker(
-            self.sources
+            self.sources,
+            mode,
+            storage_root
         )
 
         self.worker.progress.connect(
@@ -966,9 +1359,9 @@ class DownloadsImportsPage(QWidget):
 
         self.set_running_state(True)
 
-    # ======================================
+    # =================================================
     # PROGRESS
-    # ======================================
+    # =================================================
 
     def update_progress(
         self,
@@ -979,17 +1372,12 @@ class DownloadsImportsPage(QWidget):
 
         if total > 0:
 
-            percentage = int(
-                current / total * 100
-            )
-
             self.progress_bar.setValue(
-                percentage
+                int(current / total * 100)
             )
 
         self.current_file_label.setText(
-            f"Processing: {filename} "
-            f"({current}/{total})"
+            f"Processing: {filename} ({current}/{total})"
         )
 
     def add_activity(self, message):
@@ -998,9 +1386,9 @@ class DownloadsImportsPage(QWidget):
 
         self.activity_list.scrollToBottom()
 
-    # ======================================
-    # CANCEL IMPORT
-    # ======================================
+    # =================================================
+    # CANCEL
+    # =================================================
 
     def cancel_import(self):
 
@@ -1011,24 +1399,31 @@ class DownloadsImportsPage(QWidget):
             self.cancel_button.setEnabled(False)
 
             self.current_file_label.setText(
-                "Cancelling after the current file..."
+                "Cancelling after current file..."
             )
 
-    # ======================================
-    # IMPORT COMPLETION
-    # ======================================
+    # =================================================
+    # COMPLETION
+    # =================================================
 
     def import_completed(self, summary):
 
         self.set_running_state(False)
 
         imported = summary["imported"]
+
         duplicates = summary["duplicates"]
+
         unsupported = summary["unsupported"]
+
         errors = summary["errors"]
+
         cancelled = summary["cancelled"]
 
+        mode = summary["storage_mode"]
+
         if not cancelled:
+
             self.progress_bar.setValue(100)
 
         self.current_file_label.setText(
@@ -1037,19 +1432,23 @@ class DownloadsImportsPage(QWidget):
             else "Import operation completed."
         )
 
+        mode_name = (
+            "Managed Storage"
+            if mode == "managed"
+            else "External Storage"
+        )
+
         message = (
-            "Import Summary\n\n"
+            f"Storage Mode: {mode_name}\n\n"
             f"Imported: {imported}\n"
-            f"Duplicates / Already registered: {duplicates}\n"
-            f"Unsupported files: {unsupported}\n"
+            f"Duplicates: {duplicates}\n"
+            f"Unsupported: {unsupported}\n"
             f"Errors: {errors}"
         )
 
         if cancelled:
 
-            message += (
-                "\n\nThe operation was cancelled."
-            )
+            message += "\n\nOperation cancelled."
 
         self.add_activity(
             "--------------------------------"
@@ -1060,6 +1459,7 @@ class DownloadsImportsPage(QWidget):
         )
 
         self.sources.clear()
+
         self.queue_list.clear()
 
         self.update_queue_count()
@@ -1076,34 +1476,47 @@ class DownloadsImportsPage(QWidget):
 
             window.refresh_library_views()
 
-    # ======================================
+    # =================================================
     # BUTTON STATES
-    # ======================================
+    # =================================================
 
     def set_running_state(self, running):
 
         self.files_button.setEnabled(not running)
+
         self.folders_button.setEnabled(not running)
+
         self.remove_button.setEnabled(not running)
+
         self.clear_button.setEnabled(not running)
+
         self.start_button.setEnabled(not running)
+
         self.cancel_button.setEnabled(running)
 
-    # ======================================
+        self.storage_mode_combo.setEnabled(not running)
+
+        self.browse_storage_button.setEnabled(
+            not running
+            and self.storage_mode_combo.currentData() == "managed"
+        )
+
+    # =================================================
     # SHUTDOWN
-    # ======================================
+    # =================================================
 
     def shutdown(self):
 
         if self.worker and self.worker.isRunning():
 
             self.worker.cancel()
+
             self.worker.wait()
 
 
-# ==========================================
+# =====================================================
 # MAIN WINDOW INTEGRATION
-# ==========================================
+# =====================================================
 
 def install_downloads_imports_upgrade():
 

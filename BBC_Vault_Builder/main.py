@@ -28,6 +28,7 @@ def main():
     app = QApplication(sys.argv)
 
     app.setApplicationName("BBC Vault Builder")
+
     app.setOrganizationName("BBC Vault Builder")
 
     # ======================================
@@ -50,14 +51,21 @@ def main():
 
     window = MainWindow()
 
-    window.setWindowTitle("BBC Vault Builder v1.5")
+    window.setWindowTitle(
+        "BBC Vault Builder v1.6"
+    )
 
-    # Update the visible version label, if present.
+    # Update visible version label.
+
     for label in window.findChildren(QLabel):
 
-        if label.text().startswith("BBC Vault Builder v1."):
+        if label.text().startswith(
+            "BBC Vault Builder v"
+        ):
 
-            label.setText("BBC Vault Builder v1.5")
+            label.setText(
+                "BBC Vault Builder v1.6"
+            )
 
     window.show()
 
@@ -69,4 +77,5 @@ def main():
 # ==========================================
 
 if __name__ == "__main__":
+
     main()
